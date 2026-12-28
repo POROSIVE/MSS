@@ -2,53 +2,92 @@
 declare(strict_types=1);
 
 // the .env loader
-function mst_env(?string $key = null, mixed $default = null): mixed {
-  static $env = null;
-  if ($env == null) {
-    $env = [];
-    $envFile = __DIR__ . "/.env";
-    if (is_file($envFile)) {
-      $envLines = file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-      if (is_array($envLines)) {
-        foreach ($envLines as $line) {
-          $line = trim($line);
-          if ($line === "" || str_starts_with($line, "#") || str_starts_with($line, ";")) {
-            continue;
+function parse_env(string $contents): array {
+  $values = [];
+  $contents = preg_replace('/^\xEF\xBB\xBF', '', $contents) ?? $contents;
+  foreach (preg_split('/\r\n|\n|\r/', $contents) ?: [] as $line) {
+    $line = trim($line);
+    if ($line === '' || $line[0] === '#' || $line[0] === ';') {
+      continue;
+    }
+    if (str_starts_with($line, 'export ')) {
+      $line = trim(substr($line, 7));
+    }
+    $eq = strpos($line, '=');
+    if ($eq === false) {
+      continue;
+    }
+    $key = trim(substr($line, 0, $eq));
+    if ($key == '') {
+      continue;
+    }
+
+    $rawValue = trim(substr($line, $eq + 1));
+    $parsed = null;
+    if ($rawValue !== '' && ($rawValue[0] === '"' || $rawValue[0] === "'")) {
+      $quote = $rawValue[0];
+      $end = null;
+      for ($i=1, $len = strlen($rawValue); $i < $len; $i++) {
+        if ($quote === '"' && $rawValue[$i] === '\\') {
+          $i++;
+          continue;
+        }
+        if ($rawValue[$i] === $quote) {
+          $end = $i;
+          break;
+        }
+      }
+      if ($end !== null) {
+        $after = trim(substr($rawValue, $end + 1));
+        if ($after === '' || $after[0] === '#') {
+          $parsed = substr($rawValue, 1, $end - 1);
+          if ($quote === '"') {
+            $parsed = preg_replace(
+              '/\\\\(["\\\\nrt])/',
+              static fn(array $m): string => match ($m[1]) {
+                'n' => "\n",
+                'r' => "\r",
+                't' => "\t",
+                '"' => '"',
+                default => '\\',
+              },
+              $parsed
+            ) ?? $parsed;
           }
-          if (str_starts_with($line, "export ")) {
-            $line = trim(substr($line, 7));
-          }
-          $equalPos = strpos($line, "=");
-          if ($equalPos === false) {
-            continue;
-          }
-          $k = trim(substr($line, 0, $equalPos));
-          $v = trim(substr($line, $equalPos + 1));
-          if ($k === "") {
-            continue;
-          }
-          $lenV = strlen($v);
-          if ($lenV >= 2 && (($v[0] === '"' && $v[$lenV - 1] === '"') || ($v[0] === "'" && $v[$lenV - 1] === "'"))) {
-            $v = substr($v, 1, -1);
-          } else {
-            $hashPos = strpos($v, " #");
-            if ($hashPos !== false) {
-              $v = rtrim(substr($v, 0, $hashPos));
-            }
-          }
-          $env[$k] = $v;
         }
       }
     }
+    if ($parsed === null) {
+      # for the unquoted values
+      $parsed = rtrim(preg_replace('/\s+#.*$/', '', $rawValue) ?? $rawValue);
+    }
+    $values[$key] = $parsed;
   }
-  if ($key == null) {
-    return $env;
+  return $values;
+}
+
+function env_file(): array {
+  static $values = null;
+  if (is_array($values)) {
+    return $values;
   }
-  return $env[$key] ?? $default;
+  $path = __DIR__ . '/.env';
+  $raw = is_file($path) && is_readable($path) ? file_get_contents($path) : false;
+  $values = is_string($raw) ? parse_env($raw) : [];
+  return $values;
+}
+
+function env(string $key, mixed $default = null): mixed {
+  $system = getenv($key);
+  if ($system !== false) {
+    return $system;
+  }
+  $file = env_file();
+  return array_key_exists($key, $file) ? $file[$key] : $default;
 }
 
 function env_bool(string $key, bool $default = false): bool {
-  $src = mst_env($key, null);
+  $src = env($key, null);
   if ($src === null) {
     return $default;
   }
@@ -63,4 +102,18 @@ function env_bool(string $key, bool $default = false): bool {
     return false;
   }
   return $default;
-} 
+}
+
+function env_int(string $key, int $default = 0): int {
+  $src = env($key, null);
+  return ($src === null || trim((string) $src) === '') ? $default : (int) $src;
+}
+
+function env_list(string $key, array $default = []): array {
+  $src = env($key, null);
+  if ($src === null || trim((string) $src) === '') {
+    return $default;
+  }
+  $items = array_map()
+  return ;
+}

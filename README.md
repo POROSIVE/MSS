@@ -1,14 +1,12 @@
 # Media Service
 ### About
-Media serving service for Tesserarius
-
-### Stacks
-PHP & MYSQL
+Media serving service dedicated for [Tesserarius](https://github.com/POROSIVE/Tesserarius).
+Created using the same baseline of PHP & MySQL with removed tailwind framework.
 
 ## documentation
 - [documentation.md](documentation.md) for full information about the whole projects <br>
-- [references](references.md) listed research references for this project development <br>
-- [devlogs.md](devlogs.md) containing detailed information and explanation of the decision making made on the projects
+- [references](references.md) listed references for related to this project development <br>
+- [devlogs.md](devlogs.md) containing more detail about decision and plan for the project development
 
 ## Running the project locally
 ### Prerequisites
@@ -37,4 +35,4 @@ DB_NAME = "database_name"
   [Tesserarius](https://github.com/POROSIVE/Tesserarius) for the part of this project is based on<br>
 
 ## License
-  Distributed under the Apache 2.0 License. See [LICENSE](./LICENSE) for details.
+  Distributed under the Apache 2.0 License. See [LICENSE](https://www.apache.org/licenses/LICENSE-2.0.html) for details.
