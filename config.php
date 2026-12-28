@@ -5,18 +5,72 @@ const APP_VERSION = "0.1.0";
 require_once __DIR__ . "/src/ENV.php";
 require_once __DIR__ . "/src/DB.php";
 
+// http helper
+function send_security_headers(): void {
+  // ensure the xpb header get removed first 
+  header_remove('X-Powered-By');
+  header('X-Content-Type-Options: nosniff');
+  header('X-Frame-Options: DENY');
+  header('Referrer-Policy: no-referrer');
+  header('Cross-Origin-Resource-Policy: cross-origin');
+  header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+  header('X-Permitted-Cross-Domain-Policies: none');
+  header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'");
+  if (request_is_https()) {
+    header('Strict-Transport-Security: max-age=31536000');
+  }
+}
 
-// auto detecting base path
-$detectedBase = trim((string) mst_env("BASE_PATH", ""));
-if ($detectedBase !== "") {
-  $base_path = "/" . trim($detectedBase, "/");
-} else {
-  $script_path = str_replace("\\", "/", dirname($_SERVER["SCRIPT_NAME"] ?? "/index.php"));
-  $base_path = ($script_path === "/" || $script_path === ".") ? "" : rtrim($script_path, "/");
+function apply_cors(): void {
+  $allowed = env_list('CORS_ALLOWED_ORIGINS', ['*']);
+  $origin = trim((string) ($_SERVER['HTTP_ORIGIN'] ?? ''));
+  if (in_array('*', $allowed, true)) {
+    header('Access-Control-Allow-Origin: *');
+  } else {
+    header('Vary: Origin');
+    if ($origin !=='' & in_array($origin, $allowed ,true)) {
+      header('Access-Control-Allow-Origin: ' . $origin);
+    }
+  }
+  header('Access-Control-Allow-Methods: GET, HEAD, POST, DELETE, OPTIONS');
+  header('Access-Control-Allow-Headers: Authorization, Content-Type, X-API-Key, Range, If-None-Match, If-Modified-Since, If-Range');
+  header('Access-Control-Expose-Headers: Accept-Ranges, Content-Disposition, Content, Content-Length, Content-Range, ETag, Last-Modified, X-Media-Id');
+  header('Access-Control-Max-Age: 86400');
+}
+
+function json_resp(array $payload, int $status = 200): never {
+  http_response_code($status);
+  header('Content-Type: application/json; charset=utf-8');
+  header('Cache-Control: no-store');
+  $body = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+  if (!is_string($body)) {
+    $body = '{"ok":false,"error":"Response encoding failed."}';
+  }
+  if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'HEAD') {
+    header('Content-Length: ' . strlen($body));
+  } else {
+    echo $body;
+  }
+  exit;
+}
+
+// for turning php ini's size like "8M" to bytes equivalents
+function ini_bytes(string $val): int {
+  $val = trim($val);
+  if ($val === '' || preg_match('/^(\d+(?:\.\d+)?)\s*([KMG])?B?$/i', $val, $m) !== 1) {
+    return 0;
+  }
+  $multiplier = match (strtoupper($m[2] ?? '')) {
+    'G' => 1024 * 1024 * 1024,
+    'M' => 1024 * 1024,
+    'K' => 1024,
+    default => 1,
+  };
+  return (int) round((float) $m[1] * $multiplier);
 }
 
 // generate the id like supabase UUID
-function genId(): string {
+function gen_uuid(): string {
   $bytes = random_bytes(16);
   $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
   $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
@@ -31,96 +85,153 @@ function genId(): string {
   );
 }
 
-function get_client_ip(): string {
-  if (!empty($_SERVER["HTTP_X_FORWARDED_FOR"]) && filter_var($_SERVER["REMOTE_ADDR"] ?? "", FILTER_VALIDATE_IP)) {
-    $ip = trim(explode(",", (string) $_SERVER["HTTP_X_FORWARDED_FOR"])[0]);
-    if (filter_var($ip, FILTER_VALIDATE_IP)) {
-      return $ip;
+// for validating the hostname, ip, and the port
+function sanitize_host(string $host): string {
+  $host = trim($host);
+  if ($host === '' || strlen($host) > 255 || preg_match('/[\x00-\x20\x7F]/', $host) === 1) {
+    return '';
+  }
+  if ($host[0] === '[') {
+    if (preg_match('/^\[([0-9A-Fa-f:.]+)\](?::(\d{1,5}))?$/', $host, $m) !== 1) {
+      return '';
+    }
+    if (filter_var($m[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+      return '';
+    }
+    return $host;
+  }
+  if (preg_match('/^ ([A-Za-z0-9.-]+)(?::(\d{1,5}))?$/', $host, $m) !== 1) {
+    return '';
+  }
+  if (($m[2] ?? '') !== '' && ((int) $m[2] < 1 || (int) $m[2] > 65535)) {
+    return '';
+  }
+  $name = $m[1];
+  if (strlen($name) > 253) {
+    return '';
+  }
+  if (filter_var($name, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+    return $host;
+  }
+  foreach (explode('.', $name) as $label) {
+    if ($label === '' || strlen($label) > 63 || preg_match('/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/', $label) !== 1) {
+      return '';
     }
   }
-  $remote = $_SERVER["REMOTE_ADDR"] ?? "0.0.0.0";
-  return filter_var($remote, FILTER_VALIDATE_IP) ? $remote : "0.0.0.0";
+  return $host;
 }
 
-function get_current_time(int $offsetSeconds = 0): string {
-  return date("Y-m-d");
-}
-function get_unix(?string $rawDate, bool $eod = false): int {
-  $val = trim((string) $rawDate);
-  if ($val === "" || in_array(strtolower($val), ["unset", "notset", "0000-00-00 00:00:00"], true)) {
-    return 0;
+function normalize_base_path(string $raw): string {
+  $trimmed = trim(trim($raw), '/');
+  if ($trimmed === '') {
+    return '';
   }
-  if (ctype_digit($val)) {
-    return (int) ($val);
-  }
-  $utc = new \DateTimeZone("UTC");
-  $formats = [
-    "Y-m-d H:i:s" => false, "Y-m-d H:i" => false, "Y/m/d H:i:s" => false, "Y/m/d H:i" => false,
-    "Y-m-d"       => true,  "Y/m/d"     => true,  "d/m/Y H:i:s" => false, "d/m/Y H:i" => false,
-    "d-m-Y H:i:s" => false, "d-m-Y H:i" => false, "d/m/Y"       => true,  "d-m-Y"     => true,
-  ];
-  foreach ($formats as $format => $isDateOnly) {
-    $dt = \DateTimeImmutable::createFromFormat("!" . $format, $val, $utc);
-    if ($dt !== false && $dt->format($format) === $val) {
-      return ($isDateOnly && $eod ? $dt->setTime(23, 59, 59) : $dt)->getTimestamp();
+  $segments = explode('/', $trimmed);
+  foreach ($segments as $segment) {
+    if ($segment === '' || $segment === '.' || $segment === '..' || preg_match('/^[A-Za-z0-9._~-]+$/', $segment) !== 1) {
+      return '';
     }
   }
-  return strtotime($val) ?: 0;
-}
-function reformat_date(?string $rawDate, string $format = "d-m-Y H:i:s", string $fallback = "Never"): string {
-  $ts = get_unix($rawDate);
-  return $ts > 0 ? date($format, $ts) : $fallback;
+  return '/' . implode('/', $segments);
 }
 
-function upload_image(
-  array $fileData,
-  string $relativeTargetDir,
-  string $prefix = "",
-  int $maxbytes = 5242880,
-  array $allowedExts = ["jpg", "jpeg", "png", "webp", "gif"]
-): array {
-  if (($fileData["error"] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-    return ["ok" => false, "error" => "No file uploaded", "filename" => "empty", "debug" => null];
+function normalize_public_base_url(string $raw): string {
+  $url = trim($raw);
+  if ($url === '' || strlen($url) > 2048 || preg_match('/[\x00-\x20-\x7F\\\\]/', $url) === 1) {
+    return '';
   }
-  if (empty($fileData["name"]) || (int) ($fileData["size"] ?? 0) <= 0) {
-    return ["ok" => false, "error" => "No file uploaded", "filename" => "empty", "debug" => null];
+  $parts = parse_url($url);
+  if (!is_array($parts)) {
+    return '';
   }
-  if ((int) $fileData["size"] > $maxbytes) {
-    return ["ok" => false, "error" => "File exceeds maximum size limit", "filename" => "empty", "debug" => "size: ". $fileData["size"] ." Bytes"];
+  $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+  if (($scheme !== 'http' && $scheme !== 'https') || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
+    return '';
   }
-  $fileName = basename((string) $fileData["name"]);
-  $extension = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
-  if (!in_array($extension, $allowedExts, true)) {
-    return ["ok" => false, "error" => "Only ". implode(", ", $allowedExts) ." formats allowed", "filename" => "empty", "debug" => e($extension)];
+  $host = (string) ($parts['host'] ?? '');
+  $port = $parts['port'] ?? null;
+  if ($host === '' || ($port !== null && ($port < 1 || $port > 65535))) {
+    return '';
   }
-  $absDir = __DIR__ . "/public/" . trim($relativeTargetDir, "/") . "/";
-  if (!is_dir($absDir)) {
-    mkdir($absDir, 0775, true);
+  $authority = $host . ($port !== null ? ':' . $port : '');
+  if (sanitize_host($authority) === '') {
+    return '';
   }
-  $cleaned = preg_replace("/[^a-zA-Z0-9.]/", "", $fileName) ?: ("upload." . $extension);
-  $finalname = ($prefix !== "" ? $prefix . "_" : "") . strtotime(date("Y-m-d")) . "_" . bin2hex(random_bytes(8)) . "_" . $cleaned;
-  $targetPath = $absDir . $finalname;
-  if (!move_uploaded_file((string) $fileData["tmp_name"], $targetPath)) {
-    return ["ok" => false, "error" => "Failed to move uploaded image", "filename" => "empty", "debug" => "targetPath: ". $targetPath ." ;"];
+  $path = (string) ($parts['path'] ?? '');
+  if ($path !== '' && $path !== '/') {
+    if ($path[0] !== '/') {
+      return '';
+    }
+    $segments = explode('/', trim($path, '/'));
+    foreach ($segments as $segment) {
+      if ($segment === '' || $segment === '.' || $segment === '..' || preg_match('/^[A-Za-z0-9._~-]+$/', $segment) !== 1) {
+        return '';
+      }
+    }
+    $path = '/' . implode('/', $segments);
+  } else {
+    $path = '';
   }
-  chmod($targetPath, 0644);
-  return ["ok" => true, "error" => null, "filename" => $finalname, "debug" => null];
+  return $scheme . '://' . strtolower($authority) . $path;
 }
 
-function api_key_verify(int $ver = 1): array {
-  $apiKey = $_SERVER["HTTP_X_API_KEY"] ?? "";
-  if (!is_string($apiKey) || !str_contains($apiKey, ".")) {
-    http_response_code(401);
-    header("Content-Type: application/json; charset=utf-8");
-    exit(json_encode(["message" => "Invalid API key format"]));
+function trusted_hosts(): array {
+  $hosts = [];
+  foreach (env_list('TRUSTED_HOSTS') as $entry) {
+    $clean = sanitize_host($entry);
+    if ($clean !== '') {
+      $hosts[strtolower($clean)] = true;
+    }
   }
-  [$keyId, $secret] = explode(".", $providedKey, 2);
-  $fetch = DB::query("SELECT orgs_id, hashed, scope FROM api WHERE expiration > UTC_TIMESTAMP() AND id = ?",[$keyId])->fetch_assoc();
-  if (!$fetch || !hash_equals((string) $row["hashed"], $secret)) {
-    http_response_code(401);
-    header("Content-Type: application/json; charset=utf-8");
-    exit(json_encode(["message" => "Invalid API key"]));
+  return array_keys($hosts);
+}
+
+function request_is_https(): bool {
+  $isHttps = (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') || ((string) ($_SERVER['SERVER_PORT'] ?? '') === '443');
+  if (env_bool('TRUST_PROXY', false)) {
+    $first = strtolower(trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0] ?? ''));
+    if ($first === 'https') {
+      return true;
+    }
+    if ($first === 'http') {
+      return false;
+    }
   }
+  return $isHttps;
+}
+
+function request_base_url(): string {
+  global $base_path;
+  $configured = normalize_public_base_url((string) env('PUBLIC_BASE_URL', ''));
+  if ($configured !== '') {
+    return $configured;
+  }
+  $scheme = request_is_https() ? 'https' : 'http';
+  $trusted = trusted_hosts();
+  $requestHost = sanitize_host((string) ($_SERVER['HTTP_HOST'] ?? ''));
+  if ($trusted !== []) {
+    $lower = strtolower($requestHost);
+    $host = ($lower !== '' && in_array($lower, $trusted, true)) ? $lower : $trusted[0];
+    return $scheme . '://' . $host . $base_path;
+  }
+  $host = $requestHost;
+  if ($host === '') {
+    $name = trim((string) ($_SERVER['SERVER_NAME'] ?? ''));
+    $candidate = (preg_match('/^[A-Za-z0-9.-]+$/', $name) === 1 || (str_starts_with($name, '[') && str_ends_with($name, ']'))) ? $name : '';
+    if ($candidate !== '') {
+      $port = (string) ($_SERVER['HTTP_HOST'] ?? '');
+      if (ctype_digit($port) && (int) $port >=1 && (int) $port <= 65535) {
+        $default = ($scheme === 'http' && (int) $port === 80) || ($scheme === 'https' && (int) $port === 443);
+        if (!$default) {
+          $candidate .= ":" . $port;
+        }
+      }
+      $host = sanitize_host($candidate) ?: 'localhost';
+    } else {
+      $host = 'localhost';
+    }
+  }
+  return $scheme . '://' . $host . $base_path;
 }
 
 ?>
