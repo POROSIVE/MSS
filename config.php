@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 const APP_VERSION = "0.1.0";
 require_once __DIR__ . "/src/ENV.php";
+require_once __DIR__ . "/src/Router.php";
 require_once __DIR__ . "/src/DB.php";
 
 // http helper
@@ -234,4 +235,11 @@ function request_base_url(): string {
   return $scheme . '://' . $host . $base_path;
 }
 
-?>
+$configuredBase = trim((string) env('BASE_PATH', ''));
+if ($configuredBase !== '') {
+  $base_path = normalize_base_path($configuredBase);
+} elseif (PHP_SAPI === 'cli-server' || PHP_SAPI === 'cli') {
+  $base_path = '';
+} else {
+  $base_path = normalize_base_path(str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php'))));
+}

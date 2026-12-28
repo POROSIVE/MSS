@@ -3,73 +3,6 @@ declare(strict_types=1);
 ini_set('display_errors', '0');
 ini_set('display_startup_errors', '0');
 require_once __DIR__ . "/config.php";
-$base_path = "/MST";
-$request_path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-if ($base_path !== '' && ($request_path === $base_path || str_starts_with($request_path, $base_path . '/'))) {
-  $request_path = substr($request_path, strlen($base_path));
-}
-$segments = array_values(array_filter(explode('/', trim($request_path, '/')), 'strlen'));
-
-// Resolves URL segments inside /apps supporting static folders and [param] folders.
-// Strictly validates segment characters and realpath boundaries to prevent LFI.
-function resolve_app_route(string $appsRoot, array $segments): ?array {
-  $realRoot = realpath($appsRoot);
-  if ($realRoot === false) {
-    return null;
-  }
-  $currentDir = $realRoot;
-  $params = [];
-  $layouts = [];
-  if (is_file($currentDir . '/layout.php')) {
-    $layouts[] = $currentDir . '/layout.php';
-  }
-  foreach ($segments as $segment) {
-    $segment = rawurldecode($segment);
-    if (!preg_match('/^[a-zA-Z0-9_-]+$/', $segment)) {
-      return null;
-    }
-    $staticCandidate = $currentDir . DIRECTORY_SEPARATOR . $segment;
-    if (is_dir($staticCandidate) && str_starts_with(realpath($staticCandidate) ?: '', $realRoot)) {
-      $currentDir = realpath($staticCandidate);
-    } else {
-      // checking for a dynamic [param] directory
-      $matchedDynamic = null;
-      foreach (scandir($currentDir) ?: [] as $entry) {
-        if (preg_match('/^\[([a-zA-Z0-9_]+)\]$/', $entry, $m)) {
-          $candidate = realpath($currentDir . DIRECTORY_SEPARATOR . $entry);
-          if ($candidate && is_dir($candidate) && str_starts_with($candidate, $realRoot)) {
-            $matchedDynamic = $candidate;
-            $params[$m[1]] = $segment;
-            break;
-          }
-        }
-      }
-      if ($matchedDynamic === null) {
-        return null;
-      }
-      $currentDir = $matchedDynamic;
-    }
-    if (is_file($currentDir . '/layout.php')) {
-      $layouts[] = $currentDir . '/layout.php';
-    }
-  }
-  if (is_file($currentDir . '/route.php')) {
-    return ['type' => 'api', 'file' => $currentDir . '/route.php', 'params' => $params];
-  }
-  foreach (['page.php', 'app.php'] as $viewFile) {
-    $candidate = $currentDir . DIRECTORY_SEPARATOR . $viewFile;
-    if (is_file($candidate)) {
-      return [
-        'type'    => 'page',
-        'file'    => $candidate,
-        'params'  => $params,
-        'layouts' => $layouts,
-      ];
-    }
-  }
-  return null;
-}
-$match = resolve_app_route(__DIR__ . '/apps', $segments);
 // api routes
 if ($match && $match['type'] === 'api') {
   header('Content-Type: application/json; charset=utf-8');
@@ -136,6 +69,4 @@ foreach (array_reverse($match['layouts'] ?? []) as $layoutFile) {
   })($layoutFile, $children, $meta, $base_path);
   $children = ob_get_clean();
 }
-
-require __DIR__ . "/layouts/main.php";
 ?>
