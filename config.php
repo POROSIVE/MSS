@@ -4,7 +4,7 @@ declare(strict_types=1);
 const APP_VERSION = "0.1.0";
 require_once __DIR__ . "/src/ENV.php";
 require_once __DIR__ . "/src/Router.php";
-require_once __DIR__ . "/src/DB.php";
+require_once __DIR__ . "/src/Auth.php";
 
 // http helper
 function send_security_headers(): void {
