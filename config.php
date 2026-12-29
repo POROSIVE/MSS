@@ -235,6 +235,36 @@ function request_base_url(): string {
   return $scheme . '://' . $host . $base_path;
 }
 
+// enabled when [STORAGE_DRIVER] values set to [mysql] but will require active database
+function db(): mysqli {
+  static $conn = null;
+  if ($conn instanceof mysqli) {
+    return $conn;
+  }
+  if (!class_exists(mysqli::class)) {
+    throw new RuntimeException("PHP mysqli extension is required for using storage driver of mysql.");
+  }
+  mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+  try {
+    $conn = new mysqli(
+      (string) env('DB_HOST', '127.0.0.1'),
+      (string) env('DB_USER', 'root'),
+      (string) env('DB_PASS', ''),
+      (string) env('DB_NAME', ''),
+      env_int('DB_PORT', 3306)
+    );
+    $conn->set_charset('utf8mb4');
+    $conn->query("SET time_zone = '+00:00'");
+    return $conn;
+  } catch (\Throwable $e) {
+    error_log('Database connection failed: ' . $e->getMessage());
+    throw new RuntimeException("Database connection unavailable. ", 0, $e);
+  }
+}
+function db_query(string $sql, array $params = []): mysqli_result|bool {
+  return $params === [] ? db()->query($sql) : db()->execute_query($sql, $params);
+}
+
 $configuredBase = trim((string) env('BASE_PATH', ''));
 if ($configuredBase !== '') {
   $base_path = normalize_base_path($configuredBase);
