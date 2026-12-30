@@ -71,6 +71,22 @@ final class Auth {
       }
     }
 
+    if (Media::driver() === 'mysql') {
+      $hash = hash('sha256', $provided);
+      $row = db_query('SELECT id, label, client_type, scope, key_hash FROM api_keys WHERE key_hash = ? AND is_active = 1 AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP()) LIMIT 1', [$hash])->fetch_assoc();
+      if ($row && hash_equals((string) $row['key_hash'], $hash)) {
+        db_query('UPDATE api_keys SET last_used_at = UTC_TIMESTAMP() WHERE id = ?', [$row['id']]);
+        $type = (string) $row['client'] === 'desktop' ? 'desktop' : 'website';
+        $scope = ($type === 'website' && (string) $row['scope'] === 'write') ? 'write' : 'read';
+        $label = substr(preg_replace('/[\x00-\x1F\x7F]/', '', (string) $row['label'] ?? '', 0, 100));
+        return [
+          'client_type' => $type,
+          'scope'       => $scope,
+          'label'       => $label !== '' ? $label : $type,
+          'via'         => $credentials['via'],
+        ];
+      }
+    }
     return null;
   }
   
