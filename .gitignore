@@ -1,5 +1,9 @@
 # Environment & Sensitive configs
 .env
+
+# storage
+storage/
+
 # OS / Editor junk
 .DS_Store
 Thumbs.db
