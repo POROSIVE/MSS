@@ -53,7 +53,7 @@ final class Auth {
     return ['key' => '', 'via' => ''];
   }
 
-  public static function authenticate(); ?array {
+  public static function authenticate(): ?array {
     $credentials = self::credentials();
     $provided = $credentials['key'];
     // it's a no to weak and placeholder creds
@@ -78,7 +78,7 @@ final class Auth {
         db_query('UPDATE api_keys SET last_used_at = UTC_TIMESTAMP() WHERE id = ?', [$row['id']]);
         $type = (string) $row['client'] === 'desktop' ? 'desktop' : 'website';
         $scope = ($type === 'website' && (string) $row['scope'] === 'write') ? 'write' : 'read';
-        $label = substr(preg_replace('/[\x00-\x1F\x7F]/', '', (string) $row['label'] ?? '', 0, 100));
+        $label = substr(preg_replace('/[\x00-\x1F\x7F]/', '', (string) $row['label']) ?? '', 0, 100);
         return [
           'client_type' => $type,
           'scope'       => $scope,
@@ -107,7 +107,7 @@ final class Auth {
 
   // for health check
   public static function status(): array {
-    $raw = array_merge(env_list('WEBSITE_API_KEYS'), envKeys('DESKTOP_API_KEYS'));
+    $raw = array_merge(env_list('WEBSITE_API_KEYS'), env_list('DESKTOP_API_KEYS'));
     $placeholders = 0;
     $weak = 0;
     foreach ($raw as $secret) {
@@ -120,7 +120,7 @@ final class Auth {
     return [
       'placeholder_keys_ignored'  => $placeholders,
       'weak_keys_ignored' => $weak,
-      'query_keys_enabled'=> env_bool('ALLOW_QUERY_KEY', false);
+      'query_keys_enabled'=> env_bool('ALLOW_QUERY_KEY', false),
       'website_keys'      => count(self::envKeys('WEBSITE_API_KEYS')),
       'desktop_keys'      => count(self::envKeys('DESKTOP_API_KEYS')),
     ];

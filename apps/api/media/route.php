@@ -49,7 +49,7 @@ return [
   },
   // upload one file on the 'file' field, only possible with write access
   'POST' => static function (): array {
-    $identity = Auth::requireScope();
+    $identity = Auth::requireScope('write');
     $contentType = strtolower(trim((string) ($_SERVER['CONTENT_TYPE'] ?? '')));
     if (preg_match('/^multipart\/form-data(?:\s*;|$)/', $contentType) !== 1) {
       return ['_status' => 415, 'ok' => false, 'error' => 'Content-Type must be a multipart/form-data.'];

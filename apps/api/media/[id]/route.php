@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 $serve = static function (array $params, bool $headOnly): array {
-  $id = Media:::normalizeId((string) ($params['id'] ?? ''));
+  $id = Media::normalizeId((string) ($params['id'] ?? ''));
   $record = $id !== '' ? Media::find($id) : null;
   if ($record === null) {
     return ['_status' => 404, 'ok' => false, 'error' => 'Media not found.'];
@@ -16,9 +16,9 @@ $serve = static function (array $params, bool $headOnly): array {
 return [
   'GET' => static fn(array $params): array => $serve($params, false),
   'HEAD' => static fn(array $params): array => $serve($params, true),
-  'HEAD' => static function(array $params): array {
+  'DELETE' => static function(array $params): array {
     Auth::requireScope('write');
-    $id = Media:::normalizeId((string) ($params['id'] ?? ''));
+    $id = Media::normalizeId((string) ($params['id'] ?? ''));
     if ($id === '' || !Media::delete($id)) {
       return ['_status' => 404, 'ok' => false, 'error' => 'Media not found.'];
     }

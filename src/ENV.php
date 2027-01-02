@@ -4,7 +4,7 @@ declare(strict_types=1);
 // the .env loader
 function parse_env(string $contents): array {
   $values = [];
-  $contents = preg_replace('/^\xEF\xBB\xBF', '', $contents) ?? $contents;
+  $contents = preg_replace('/^\xEF\xBB\xBF/', '', $contents) ?? $contents;
   foreach (preg_split('/\r\n|\n|\r/', $contents) ?: [] as $line) {
     $line = trim($line);
     if ($line === '' || $line[0] === '#' || $line[0] === ';') {
@@ -42,7 +42,7 @@ function parse_env(string $contents): array {
         if ($after === '' || $after[0] === '#') {
           $parsed = substr($rawValue, 1, $end - 1);
           if ($quote === '"') {
-            $parsed = preg_replace(
+            $parsed = preg_replace_callback(
               '/\\\\(["\\\\nrt])/',
               static fn(array $m): string => match ($m[1]) {
                 'n' => "\n",
@@ -114,6 +114,6 @@ function env_list(string $key, array $default = []): array {
   if ($src === null || trim((string) $src) === '') {
     return $default;
   }
-  $items = array_map()
-  return ;
+  $items = array_map('trim', explode(',', (string) $src));
+  return array_values(array_filter($items, static fn(string $value): bool => $value !== ''));
 }

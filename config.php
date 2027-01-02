@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-const APP_VERSION = "0.1.0";
+const APP_VERSION = "0.8.0";
 require_once __DIR__ . "/src/ENV.php";
 require_once __DIR__ . "/src/Router.php";
 require_once __DIR__ . "/src/Auth.php";

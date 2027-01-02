@@ -32,7 +32,7 @@ return [
         $dbOk = true;
       } catch (Throwable) {
       }
-      $checks[] = ['name' => 'database', 'ok' => $dbOk, 'detail' => $dbOk ? 'connected'];
+      $checks[] = ['name' => 'database', 'ok' => $dbOk, 'detail' => $dbOk ? 'connected' : 'database or required table is not available'];
     }
     $configuredMax = env_int('MAX_UPLOAD_BYTES', 26214400);
     if ($configuredMax <= 0) {
@@ -64,7 +64,7 @@ return [
     $rawTrusted = env_list('TRUSTED_HOSTS');
     $badTrusted = count(array_filter($rawTrusted, static fn(string $entry): bool => sanitize_host($entry) === ''));
     if ($badTrusted > 0) {
-      $warnings[] = $badTrusted . ' TRUSTED_HOSTS entr' . ($badTrusted === 1 ? 'y is' : 'ies are') ' invalid and ignored';
+      $warnings[] = $badTrusted . ' TRUSTED_HOSTS entr' . ($badTrusted === 1 ? 'y is' : 'ies are') . ' invalid and ignored';
     }
     if (in_array('*', env_list('CORS_ALLOWED_ORIGINS', ['*']), true)) {
       $warnings[] = "CORS_ALLOWED_ORIGINS is set to '*', do not use this value in production.";

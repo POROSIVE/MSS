@@ -38,7 +38,7 @@ try {
     json_resp($result, $status);
   }
 } catch (Throwable $e) {
-  error_log('Unhandled internal error: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' $e->getFile() . ':' . $e->getLine());
+  error_log('Unhandled internal error: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
   if (!headers_sent()) {
     json_resp(['ok' => false, 'error' => 'Internal server error'], 500);
   }

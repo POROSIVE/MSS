@@ -15,5 +15,5 @@ return [
       'fetch'   => 'GET /api/media/{id}',
       'info'    => 'GET /api/media/{id}/info',
     ],
-  ];
+  ],
 ];

@@ -107,7 +107,7 @@ final class Media {
     return ['ok' => true, 'value' => $clean];
   }
 
-  public static function validateVisibility($string $raw): array {
+  public static function validateVisibility(string $raw): array {
     $value = strtolower(trim($raw));
     if ($value === '') {
       $value = env_bool('PUBLIC_READ_DEFAULT', true) ? 'public' : 'private';
@@ -170,10 +170,10 @@ final class Media {
 
   public static function upload(array $file, string $namespace = 'default', string $visibility = '', string $uploadedBy = 'website'): array {
     $fail = static fn(int $status, string $error): array => ['ok' => false, 'status' => $status, 'error' => $error];
-    if (isset($file['error'] && is_array($file['error']))) {
+    if (isset($file['error']) && is_array($file['error'])) {
       return $fail(400, 'only one file each request is supported, upload one file in a "file" field');
     }
-    $err = (int) ($file['error'] ?? UPLOAD_ERRR_NO_FILE);
+    $err = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
     if ($err !== UPLOAD_ERR_OK) {
       $status = in_array($err, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) ? 413 : 400;
       $message = match ($err) {
@@ -206,7 +206,7 @@ final class Media {
 
     $rawMime = strtolower(trim((string) (new finfo(FILEINFO_MIME_TYPE))->file($tmp)));
     $mime = self::normalizeMime($rawMime);
-    if (!in_array($mime, self::allowedMimes(), true) || !isset(self::MIMES($mime))) {
+    if (!in_array($mime, self::allowedMimes(), true) || !isset(self::MIMES[$mime])) {
       return $fail(415, 'Unsupported media type: '. ($rawMime !== '' ? substr($rawMime, 0, 120) : 'unknown'));
     }
     $ns = self::validateNamespace($namespace);
@@ -218,7 +218,7 @@ final class Media {
       return $fail(422, $vis['error']);
     }
 
-    $extension = self::MIMES($mime);
+    $extension = self::MIMES[$mime];
     $id = gen_uuid();
     $storedName  = $id .'.'. $extension;
     $target = self::uploadsDir() . DIRECTORY_SEPARATOR . $storedName;
@@ -246,7 +246,7 @@ final class Media {
       self::writeMeta($record);
     } catch (\Throwable $e) {
       @unlink($target);
-      error_log('Failed to save media metadata: ' $e->getMessage());
+      error_log('Failed to save media metadata: ' . $e->getMessage());
       return $fail(500, 'Failed to save the metadata.');
     }
     return ['ok' => true, 'status' => 201, 'media' => self::formatRecord($record)];
@@ -301,7 +301,7 @@ final class Media {
         $total = (int) (db_query('SELECT COUNT(*) AS total FROM media_files WHERE namespace = ?', [$filter])->fetch_assoc()['total'] ?? 0);
         $rows = db_query("SELECT * FROM media_files ORDER BY created_at DESC, id DESC LIMIT {$limit} OFFSET {$offset}")->fetch_all(MYSQLI_ASSOC);
       }
-      return array_map((self::class, 'formatRecord'), $rows);
+      return array_map([self::class, 'formatRecord'], $rows);
     }
     $items = [];
     foreach (glob(self::metaDir() . DIRECTORY_SEPARATOR . '*.json') ?: [] as $file) {
@@ -330,7 +330,7 @@ final class Media {
     $dir = self::uploadsDir();
     $baseReal = realpath($dir);
     $fileReal = realpath($dir . DIRECTORY_SEPARATOR . $stored);
-    if ($baseReal === false || $fileReal === false || !str_starts_with($fileReal . $baseReal . DIRECTORY_SEPARATOR) || !is_file($fileReal)) {
+    if ($baseReal === false || $fileReal === false || !str_starts_with($fileReal, $baseReal . DIRECTORY_SEPARATOR) || !is_file($fileReal)) {
       return null;
     }
     return $fileReal;
@@ -350,7 +350,7 @@ final class Media {
         throw new RuntimeException("Failed to delete media metadata");
       }
     }
-    $binary = self:filePath($record);
+    $binary = self::filePath($record);
     if ($binary !== null && is_file($binary) && !@unlink($binary)) {
       error_log('Failed to removed media binary: ' . $binary);
     }
@@ -432,7 +432,7 @@ final class Media {
   }
 
   public static function contentDisposition(string $disposition, string $filename): string {
-    $disposition strtolower($disposition) === 'attachment' ? 'attachment' : 'inline';
+    $disposition = strtolower($disposition) === 'attachment' ? 'attachment' : 'inline';
     $name = basename(str_replace('\\', '/', $filename));
     $name = preg_replace('/[\x00-\x1F\x7F]+/', '', $name) ?? '';
     if ($name === '.' || $name === '..') {
@@ -464,10 +464,10 @@ final class Media {
     $etag = '"' . ($etagSource !== '' ? $etagSource : md5($path . $mtime . $size)) . '"';
     $cache = ($record['visibility'] ?? 'public') === 'public' ? 'public, max-age='. max(0, env_int('PUBLIC_CACHE_MAX_AGE'), 31536000) .', immutable' : 'private, max-age=3600, must-revalidate';
     header('Accept-Ranges: bytes');
-    header('ETag: ' $etag);
+    header('ETag: ' . $etag);
     header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
-    header('Cache-Control: ' $cache);
-    header('X-Media-Id: ' (string) $record['id']);
+    header('Cache-Control: ' . $cache);
+    header('X-Media-Id: ' . (string) $record['id']);
     $ifNoMatch = trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
     if ($ifNoMatch !== '') {
       if (self::eTagMatches($ifNoMatch, $etag)) {
@@ -476,7 +476,7 @@ final class Media {
       }
     } else {
       $since = trim((string) ($_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? ''));
-      if ($since !== '' && ($timestamp = strtotime($since) !== false && $timestamp >= $mtime)) {
+      if ($since !== '' && ($timestamp = strtotime($since) !== false) && $timestamp >= $mtime) {
         http_response_code(304);
         exit;
       }
@@ -500,7 +500,7 @@ final class Media {
           $start = (int) $range['start'];
           $end = (int) $range['end'];
           $status = 206;
-          header("Content-Range: bytes {$start}-{$end}/{$size}")
+          header("Content-Range: bytes {$start}-{$end}/{$size}");
         }
       }
     }

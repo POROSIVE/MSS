@@ -17,7 +17,7 @@ function resolve_app_route(string $appsRoot, array $segments): ?array {
       return null;
     }
     $static = $dir . DIRECTORY_SEPARATOR . $segment;
-    if ($static !== false && is_dir($static) && str_starts_with($static, $realRoot, DIRECTORY_SEPARATOR)) {
+    if ($static !== false && is_dir($static) && str_starts_with($static, $realRoot . DIRECTORY_SEPARATOR)) {
       $dir = $static;
       continue;
     }
@@ -27,7 +27,7 @@ function resolve_app_route(string $appsRoot, array $segments): ?array {
         continue;
       }
       $candidate = realpath($dir . DIRECTORY_SEPARATOR . $entry);
-      if ($candidate !== false && is_dir($candidate) && str_starts_with($candidate, $realRoot, DIRECTORY_SEPARATOR)) {
+      if ($candidate !== false && is_dir($candidate) && str_starts_with($candidate, $realRoot . DIRECTORY_SEPARATOR)) {
         $dynamic = $candidate;
         $params[$m[1]] = $segment;
         break;
